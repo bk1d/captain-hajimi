@@ -4,7 +4,8 @@
     "save": "Save",
     "delete": "Delete",
     "copy": "Copy",
-    "copied": "Copied"
+    "copied": "Copied",
+    "clear": "Clear"
   },
   "auth": {
     "roles": {

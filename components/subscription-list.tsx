@@ -366,7 +366,7 @@ export const SubscriptionList = memo(function SubscriptionList({
 
       {/* Add / Edit Subscription Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {editingSub ? t('editDialogTitle') : t('addDialogTitle')}
@@ -375,8 +375,8 @@ export const SubscriptionList = memo(function SubscriptionList({
               {editingSub ? t('editDialogDesc') : t('addDialogDesc')}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
+          <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
+            <div className="space-y-2 min-w-0">
               <Label htmlFor="sub-name">{t('nameLabel')}</Label>
               <Input
                 id="sub-name"
@@ -393,6 +393,7 @@ export const SubscriptionList = memo(function SubscriptionList({
                 setType(v as 'url' | 'content');
                 setFormError(null);
               }}
+              className="min-w-0"
             >
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="url" className="gap-1.5">
@@ -405,7 +406,7 @@ export const SubscriptionList = memo(function SubscriptionList({
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="url" className="space-y-2 pt-2">
+              <TabsContent value="url" className="space-y-2 pt-2 min-w-0">
                 <Label htmlFor="sub-url">{t('urlLabel')}</Label>
                 <Input
                   id="sub-url"
@@ -416,13 +417,24 @@ export const SubscriptionList = memo(function SubscriptionList({
                 />
               </TabsContent>
 
-              <TabsContent value="content" className="space-y-2 pt-2">
-                <div className="flex items-center justify-between">
+              <TabsContent value="content" className="space-y-2 pt-2 min-w-0">
+                <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="sub-content">{t('contentLabel')}</Label>
-                  {content.trim() && (
-                    <span className="text-[11px] text-muted-foreground">
-                      {content.trim().length} chars
-                    </span>
+                  {content.length > 0 && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {content.length >= 1024
+                          ? `${(content.length / 1024).toFixed(1)} KB`
+                          : `${content.length} chars`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setContent('')}
+                        className="text-[11px] text-muted-foreground hover:text-foreground underline-offset-2 hover:underline"
+                      >
+                        {tCommon('clear')}
+                      </button>
+                    </div>
                   )}
                 </div>
                 <Textarea
@@ -430,7 +442,11 @@ export const SubscriptionList = memo(function SubscriptionList({
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   placeholder={t('contentDesc')}
-                  className="h-[180px] font-mono text-xs"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  className="field-sizing-fixed h-[180px] min-h-[140px] max-h-[40vh] w-full min-w-0 resize-y overflow-y-auto overflow-x-hidden break-all whitespace-pre-wrap font-mono text-xs leading-relaxed"
                 />
                 {editingSub?.content && (
                   <p className="text-xs text-muted-foreground">{t('editRawKeepUrlHint')}</p>
