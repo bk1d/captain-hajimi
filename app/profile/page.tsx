@@ -1,4 +1,4 @@
-import { createClient } from '@/utils/supabase/server';
+import { getCachedAuthUser, getCachedSupabase, getCachedUserProfile } from '@/utils/supabase/auth';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
@@ -10,27 +10,24 @@ import { FormattedDate } from '@/components/formatted-date';
 import { ProfilePasswordForm } from './profile-form';
 
 export default async function ProfilePage() {
-  const [t, tAuth, supabase] = await Promise.all([
+  const [t, tAuth, user, profile, supabase] = await Promise.all([
     getTranslations('auth.profile'),
     getTranslations('auth'),
-    createClient(),
+    getCachedAuthUser(),
+    getCachedUserProfile(),
+    getCachedSupabase(),
   ]);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect('/login');
   }
 
-  const [profileRes, subsCountRes, configsCountRes] = await Promise.all([
-    supabase.from('profiles').select('role').eq('id', user.id).single(),
+  const [subsCountRes, configsCountRes] = await Promise.all([
     supabase.from('subscriptions').select('*', { count: 'exact', head: true }),
     supabase.from('generated_configs').select('*', { count: 'exact', head: true }),
   ]);
 
-  const role = profileRes.data?.role || 'user';
+  const role = profile?.role || 'user';
   const subsCount = subsCountRes.count ?? 0;
   const configsCount = configsCountRes.count ?? 0;
   const userInitial = (user.email?.trim()[0] || 'U').toUpperCase();
@@ -50,7 +47,6 @@ export default async function ProfilePage() {
         </Button>
       </div>
 
-      {/* Account Overview Card */}
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -66,10 +62,12 @@ export default async function ProfilePage() {
                     {role === 'admin' ? tAuth('roles.admin') : tAuth('roles.user')}
                   </Badge>
                 </div>
-                <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5" />
-                  {t('joinedAt')} <FormattedDate value={user.created_at} includeTime={false} />
-                </p>
+                {profile?.created_at && (
+                  <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5" />
+                    {t('joinedAt')} <FormattedDate value={profile.created_at} includeTime={false} />
+                  </p>
+                )}
               </div>
             </div>
 

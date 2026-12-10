@@ -53,7 +53,6 @@ import {
   Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
 
 export interface AdminUserRow {
   id: string;
@@ -65,8 +64,8 @@ export interface AdminUserRow {
 }
 
 export function UsersTable({
-  users,
-  registrationEnabled,
+  users: initialUsers,
+  registrationEnabled: initialRegistrationEnabled,
   currentUserId,
 }: {
   users: AdminUserRow[];
@@ -76,10 +75,9 @@ export function UsersTable({
   const t = useTranslations('auth.admin');
   const tAuth = useTranslations('auth');
   const tCommon = useTranslations('Common');
-  const router = useRouter();
 
-  const [regOverride, setRegOverride] = useState<boolean | null>(null);
-  const [togglingReg, setTogglingReg] = useState(false);
+  const [users, setUsers] = useState<AdminUserRow[]>(initialUsers);
+  const [regEnabled, setRegEnabled] = useState(initialRegistrationEnabled);
 
   const [search, setSearch] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -88,8 +86,6 @@ export function UsersTable({
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const [updatingRoleIds, setUpdatingRoleIds] = useState<Set<string>>(() => new Set());
-  const [deleting, setDeleting] = useState(false);
 
   // Add User Form State
   const [addEmail, setAddEmail] = useState('');
@@ -98,8 +94,6 @@ export function UsersTable({
 
   // Change Pass Form State
   const [newPass, setNewPass] = useState('');
-
-  const effectiveRegEnabled = regOverride ?? registrationEnabled;
 
   const adminCount = useMemo(
     () => users.filter((u) => u.role === 'admin').length,
@@ -139,26 +133,33 @@ export function UsersTable({
     if (res?.error || res?.errorCode) {
       toast.error(mapAdminError(res));
     } else {
+      if (res?.user) {
+        const createdUser = res.user;
+        setUsers((prev) => [createdUser, ...prev]);
+      }
       toast.success(t('userCreated'));
       setIsAddOpen(false);
       setAddEmail('');
       setAddPass('');
       setAddRole('user');
-      router.refresh();
     }
   };
 
+  // Instant optimistic delete with rollback on failure
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
-    const res = await deleteUser(deleteTarget.id);
-    setDeleting(false);
+    const target = deleteTarget;
+    const prevSnapshot = users;
+
+    setDeleteTarget(null);
+    setUsers((prev) => prev.filter((u) => u.id !== target.id));
+
+    const res = await deleteUser(target.id);
     if (res?.error || res?.errorCode) {
+      setUsers(prevSnapshot);
       toast.error(mapAdminError(res));
     } else {
       toast.success(t('userDeleted'));
-      setDeleteTarget(null);
-      router.refresh();
     }
   };
 
@@ -183,36 +184,35 @@ export function UsersTable({
     }
   };
 
+  // Instant optimistic role switch with rollback on failure
   const handleRoleChange = async (user: AdminUserRow, nextRole: 'admin' | 'user') => {
     if (user.role === nextRole) return;
-    setUpdatingRoleIds((prev) => new Set(prev).add(user.id));
-    const res = await updateUserRole(user.id, nextRole);
-    setUpdatingRoleIds((prev) => {
-      const next = new Set(prev);
-      next.delete(user.id);
-      return next;
-    });
+    const prevRole = user.role;
 
+    setUsers((prev) =>
+      prev.map((u) => (u.id === user.id ? { ...u, role: nextRole } : u))
+    );
+
+    const res = await updateUserRole(user.id, nextRole);
     if (res?.error || res?.errorCode) {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? { ...u, role: prevRole } : u))
+      );
       toast.error(mapAdminError(res));
     } else {
       toast.success(t('roleUpdated'));
-      router.refresh();
     }
   };
 
+  // Instant optimistic registration toggle with rollback on failure
   const handleToggleReg = async (checked: boolean) => {
-    setRegOverride(checked);
-    setTogglingReg(true);
+    setRegEnabled(checked);
     const res = await toggleRegistration(checked);
-    setTogglingReg(false);
     if (res?.error) {
-      setRegOverride(null);
+      setRegEnabled(!checked);
       toast.error(res.error);
     } else {
       toast.success(checked ? t('registrationEnabled') : t('registrationDisabled'));
-      setRegOverride(null);
-      router.refresh();
     }
   };
 
@@ -251,14 +251,13 @@ export function UsersTable({
                 {t('toggleRegistration')}
               </Label>
               <p className="text-xs text-muted-foreground">
-                {effectiveRegEnabled ? t('registrationEnabledDesc') : t('registrationDisabledDesc')}
+                {regEnabled ? t('registrationEnabledDesc') : t('registrationDisabledDesc')}
               </p>
             </div>
             <Switch
-              checked={effectiveRegEnabled}
+              checked={regEnabled}
               onCheckedChange={handleToggleReg}
               id="reg-switch"
-              disabled={togglingReg}
             />
           </CardContent>
         </Card>
@@ -305,7 +304,6 @@ export function UsersTable({
                 ) : (
                   filteredUsers.map((user) => {
                     const isSelf = user.id === currentUserId;
-                    const isUpdatingRole = updatingRoleIds.has(user.id);
                     return (
                       <TableRow key={user.id}>
                         <TableCell>
@@ -322,7 +320,7 @@ export function UsersTable({
                           <Select
                             value={user.role}
                             onValueChange={(v) => handleRoleChange(user, v as 'admin' | 'user')}
-                            disabled={isSelf || isUpdatingRole}
+                            disabled={isSelf}
                           >
                             <SelectTrigger className="h-8 w-[112px] text-xs">
                               <SelectValue />
@@ -511,7 +509,6 @@ export function UsersTable({
         description={t('confirmDeleteNamed', { email: deleteTarget?.email || '' })}
         confirmText={t('delete')}
         cancelText={tCommon('cancel')}
-        loading={deleting}
         onConfirm={handleConfirmDelete}
       />
     </div>

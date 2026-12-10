@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/utils/supabase/admin';
-import { createClient } from '@/utils/supabase/server';
+import { getCachedAuthUser, getCachedSupabase, getCachedUserProfile } from '@/utils/supabase/auth';
 import { UsersTable, type AdminUserRow } from './users-table';
 import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
@@ -8,23 +8,16 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export default async function UsersPage() {
-  const [t, supabase] = await Promise.all([
+  const [t, currentUser, profile, supabase] = await Promise.all([
     getTranslations('auth.admin'),
-    createClient(),
+    getCachedAuthUser(),
+    getCachedUserProfile(),
+    getCachedSupabase(),
   ]);
 
-  const {
-    data: { user: currentUser },
-  } = await supabase.auth.getUser();
   if (!currentUser) {
     redirect('/login');
   }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', currentUser.id)
-    .single();
 
   if (profile?.role !== 'admin') {
     redirect('/');

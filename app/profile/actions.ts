@@ -1,14 +1,13 @@
 'use server';
 
-import { createClient } from '@/utils/supabase/server';
+import { getCachedAuthUser, getCachedSupabase } from '@/utils/supabase/auth';
 import { revalidatePath } from 'next/cache';
 
 export async function updatePassword(prevState: unknown, formData: FormData) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    getCachedSupabase(),
+    getCachedAuthUser(),
+  ]);
 
   if (!user || !user.email) {
     return { errorCode: 'UNAUTHORIZED' as const };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Trash2,
   Info,
@@ -13,7 +13,6 @@ import {
   MoreHorizontal,
   Tag,
   Download,
-  Loader2,
   Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -38,7 +37,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/copy-button';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -59,21 +57,19 @@ import { useTranslations } from 'next-intl';
 interface GeneratedListProps {
   configs: GeneratedConfig[];
   subscriptions: Subscription[];
-  onUpdate: () => void;
+  onConfigsChange: Dispatch<SetStateAction<GeneratedConfig[]>>;
   onEditInConverter: (config: GeneratedConfig) => void;
   onCloneToConverter: (config: GeneratedConfig) => void;
   onNavigateToConvert: () => void;
-  isLoading?: boolean;
 }
 
-export function GeneratedList({
+export const GeneratedList = memo(function GeneratedList({
   configs,
   subscriptions,
-  onUpdate,
+  onConfigsChange,
   onEditInConverter,
   onCloneToConverter,
   onNavigateToConvert,
-  isLoading = false,
 }: GeneratedListProps) {
   const t = useTranslations('History');
   const tCommon = useTranslations('Common');
@@ -86,10 +82,8 @@ export function GeneratedList({
   const [detailConfig, setDetailConfig] = useState<GeneratedConfig | null>(null);
   const [renameTarget, setRenameTarget] = useState<GeneratedConfig | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const [renaming, setRenaming] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<GeneratedConfig | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const subByUrl = useMemo(() => {
     const map = new Map<string, Subscription>();
@@ -130,13 +124,14 @@ export function GeneratedList({
     return `clash://install-config?url=${encodeURIComponent(link)}${nameParam}`;
   };
 
+  // Merges returned config directly without a secondary full-table fetch
   const handleRefresh = async (config: GeneratedConfig) => {
     if (refreshingIds.has(config.id)) return;
     setRefreshingIds((prev) => new Set(prev).add(config.id));
     try {
-      await refreshGeneratedConfig(config.id);
+      const updated = await refreshGeneratedConfig(config.id);
+      onConfigsChange((prev) => [updated, ...prev.filter((item) => item.id !== updated.id)]);
       toast.success(t('refreshed'));
-      onUpdate();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -153,34 +148,45 @@ export function GeneratedList({
     setRenameValue(config.name || '');
   };
 
+  // Instant optimistic rename with rollback on failure
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!renameTarget) return;
-    setRenaming(true);
+    const target = renameTarget;
+    const nextName = renameValue.trim() || null;
+    const prevName = target.name ?? null;
+
+    setRenameTarget(null);
+    onConfigsChange((prev) =>
+      prev.map((item) => (item.id === target.id ? { ...item, name: nextName } : item))
+    );
+
     try {
-      await renameGeneratedConfig(renameTarget.id, renameValue);
+      await renameGeneratedConfig(target.id, renameValue);
       toast.success(t('renamed'));
-      setRenameTarget(null);
-      onUpdate();
     } catch (err: unknown) {
+      onConfigsChange((prev) =>
+        prev.map((item) => (item.id === target.id ? { ...item, name: prevName } : item))
+      );
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRenaming(false);
     }
   };
 
+  // Instant optimistic delete with rollback on failure
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
+    const target = deleteTarget;
+    const prevSnapshot = configs;
+
+    setDeleteTarget(null);
+    onConfigsChange((prev) => prev.filter((item) => item.id !== target.id));
+
     try {
-      await deleteGeneratedConfig(deleteTarget.id, deleteTarget.filename);
+      await deleteGeneratedConfig(target.id, target.filename);
       toast.success(t('deleted'));
-      setDeleteTarget(null);
-      onUpdate();
     } catch (e: unknown) {
+      onConfigsChange(prevSnapshot);
       toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -223,47 +229,7 @@ export function GeneratedList({
         </CardHeader>
 
         <CardContent>
-          {isLoading ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('table.name')}</TableHead>
-                  <TableHead>{t('table.target')}</TableHead>
-                  <TableHead>{t('table.updatedAt')}</TableHead>
-                  <TableHead>{t('table.link')}</TableHead>
-                  <TableHead className="w-[140px] text-right">{t('table.actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell>
-                      <Skeleton className="h-4 w-[110px]" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-5 w-[64px] rounded-full" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-4 w-[120px]" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex gap-2 items-center">
-                        <Skeleton className="h-8 w-[200px]" />
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : configs.length === 0 ? (
+          {configs.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-12 px-4 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground mb-3">
                 <History className="h-5 w-5" />
@@ -616,7 +582,7 @@ export function GeneratedList({
       {/* Rename Dialog */}
       <Dialog
         open={Boolean(renameTarget)}
-        onOpenChange={(open) => !open && !renaming && setRenameTarget(null)}
+        onOpenChange={(open) => !open && setRenameTarget(null)}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -639,14 +605,10 @@ export function GeneratedList({
                 type="button"
                 variant="outline"
                 onClick={() => setRenameTarget(null)}
-                disabled={renaming}
               >
                 {tCommon('cancel')}
               </Button>
-              <Button type="submit" disabled={renaming}>
-                {renaming && <Loader2 className="h-4 w-4 animate-spin" />}
-                {tCommon('save')}
-              </Button>
+              <Button type="submit">{tCommon('save')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -660,9 +622,8 @@ export function GeneratedList({
         description={t('confirmDelete')}
         confirmText={tCommon('delete')}
         cancelText={tCommon('cancel')}
-        loading={deleting}
         onConfirm={handleConfirmDelete}
       />
     </>
   );
-}
+});

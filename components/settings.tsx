@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useState } from 'react';
+import { memo, type Dispatch, type ReactNode, type SetStateAction, useState } from 'react';
 import { Plus, Trash2, Pencil, ExternalLink, Loader2, Server, FileCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +16,6 @@ import {
 } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Skeleton } from '@/components/ui/skeleton';
 import { CopyButton } from '@/components/copy-button';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { toast } from 'sonner';
@@ -36,19 +35,15 @@ import { isValidHttpUrl } from '@/lib/subconverter';
 interface SettingsProps {
   backends: BackendUrl[];
   remoteConfigs: RemoteConfig[];
-  onBackendsUpdate: () => void;
-  onRemoteConfigsUpdate: () => void;
-  loadingBackends?: boolean;
-  loadingRemoteConfigs?: boolean;
+  onBackendsChange: Dispatch<SetStateAction<BackendUrl[]>>;
+  onRemoteConfigsChange: Dispatch<SetStateAction<RemoteConfig[]>>;
 }
 
-export function Settings({
+export const Settings = memo(function Settings({
   backends,
   remoteConfigs,
-  onBackendsUpdate,
-  onRemoteConfigsUpdate,
-  loadingBackends = false,
-  loadingRemoteConfigs = false,
+  onBackendsChange,
+  onRemoteConfigsChange,
 }: SettingsProps) {
   const t = useTranslations('Settings');
 
@@ -75,10 +70,9 @@ export function Settings({
         onAdd={addBackendUrl}
         onEdit={updateBackendUrl}
         onDelete={deleteBackendUrl}
-        onUpdate={onBackendsUpdate}
+        onItemsChange={onBackendsChange}
         placeholderName={t('backend.placeholderName')}
         placeholderUrl={t('backend.placeholderUrl')}
-        isLoading={loadingBackends}
       />
 
       <ResourceManager
@@ -102,36 +96,36 @@ export function Settings({
         onAdd={addRemoteConfig}
         onEdit={updateRemoteConfig}
         onDelete={deleteRemoteConfig}
-        onUpdate={onRemoteConfigsUpdate}
+        onItemsChange={onRemoteConfigsChange}
         placeholderName={t('remoteConfig.placeholderName')}
         placeholderUrl={t('remoteConfig.placeholderUrl')}
-        isLoading={loadingRemoteConfigs}
       />
     </div>
   );
-}
+});
 
 interface ResourceItem {
   id: string;
   name: string;
   url: string;
+  enabled: boolean;
+  created_at: string;
 }
 
-interface ResourceManagerProps {
+interface ResourceManagerProps<T extends ResourceItem> {
   title: string;
   icon: ReactNode;
   description: ReactNode;
-  items: ResourceItem[];
-  onAdd: (name: string, url: string) => Promise<unknown>;
-  onEdit: (id: string, name: string, url: string) => Promise<unknown>;
+  items: T[];
+  onAdd: (name: string, url: string) => Promise<T>;
+  onEdit: (id: string, name: string, url: string) => Promise<T>;
   onDelete: (id: string) => Promise<unknown>;
-  onUpdate: () => void;
+  onItemsChange: Dispatch<SetStateAction<T[]>>;
   placeholderName: string;
   placeholderUrl: string;
-  isLoading?: boolean;
 }
 
-function ResourceManager({
+function ResourceManager<T extends ResourceItem>({
   title,
   icon,
   description,
@@ -139,23 +133,21 @@ function ResourceManager({
   onAdd,
   onEdit,
   onDelete,
-  onUpdate,
+  onItemsChange,
   placeholderName,
   placeholderUrl,
-  isLoading = false,
-}: ResourceManagerProps) {
+}: ResourceManagerProps<T>) {
   const t = useTranslations('Settings');
   const tCommon = useTranslations('Common');
 
   const [isOpen, setIsOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<ResourceItem | null>(null);
+  const [editingItem, setEditingItem] = useState<T | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<ResourceItem | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<T | null>(null);
 
   const openAdd = () => {
     setEditingItem(null);
@@ -165,7 +157,7 @@ function ResourceManager({
     setIsOpen(true);
   };
 
-  const openEdit = (item: ResourceItem) => {
+  const openEdit = (item: T) => {
     setEditingItem(item);
     setName(item.name);
     setUrl(item.url);
@@ -196,17 +188,20 @@ function ResourceManager({
     setSaving(true);
     try {
       if (editingItem) {
-        await onEdit(editingItem.id, trimmedName, trimmedUrl);
+        const updated = await onEdit(editingItem.id, trimmedName, trimmedUrl);
+        onItemsChange((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
         toast.success(t('toast.updated'));
       } else {
-        await onAdd(trimmedName, trimmedUrl);
+        const created = await onAdd(trimmedName, trimmedUrl);
+        onItemsChange((prev) => [created, ...prev]);
         toast.success(t('toast.added'));
       }
       setIsOpen(false);
       setEditingItem(null);
       setName('');
       setUrl('');
-      onUpdate();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setFormError(msg);
@@ -216,18 +211,21 @@ function ResourceManager({
     }
   };
 
+  // Instant optimistic delete with rollback on failure
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
+    const target = deleteTarget;
+    const prevSnapshot = items;
+
+    setDeleteTarget(null);
+    onItemsChange((prev) => prev.filter((item) => item.id !== target.id));
+
     try {
-      await onDelete(deleteTarget.id);
+      await onDelete(target.id);
       toast.success(t('toast.deleted'));
-      setDeleteTarget(null);
-      onUpdate();
     } catch (err: unknown) {
+      onItemsChange(prevSnapshot);
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -249,35 +247,7 @@ function ResourceManager({
         </CardHeader>
 
         <CardContent>
-          {isLoading ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('table.name')}</TableHead>
-                  <TableHead>{t('table.url')}</TableHead>
-                  <TableHead className="w-[100px] text-right">{t('table.actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {Array.from({ length: 2 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell>
-                      <Skeleton className="h-4 w-[140px]" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-4 w-[240px]" />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : items.length === 0 ? (
+          {items.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-8 px-4 text-center">
               <p className="text-sm text-muted-foreground">{t('table.empty')}</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={openAdd}>
@@ -414,7 +384,6 @@ function ResourceManager({
         description={t('confirmDeleteNamed', { name: deleteTarget?.name || '' })}
         confirmText={tCommon('delete')}
         cancelText={tCommon('cancel')}
-        loading={deleting}
         onConfirm={handleConfirmDelete}
       />
     </>

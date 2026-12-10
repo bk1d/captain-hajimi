@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Wand2, Rss, History, SlidersHorizontal } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -9,11 +9,7 @@ import { Converter, type ConverterDraft } from './converter';
 import { GeneratedList } from './generated-list';
 import { Settings } from './settings';
 import { useTranslations } from 'next-intl';
-import {
-  getSubscriptions,
-  getGeneratedConfigs,
-  getBackendUrls,
-  getRemoteConfigs,
+import type {
   Subscription,
   GeneratedConfig,
   BackendUrl,
@@ -43,81 +39,47 @@ export function MainView({
   const [backends, setBackends] = useState<BackendUrl[]>(initialBackends);
   const [remoteConfigs, setRemoteConfigs] = useState<RemoteConfig[]>(initialRemoteConfigs);
 
-  const [loadingSubscriptions, setLoadingSubscriptions] = useState(false);
-  const [loadingConfigs, setLoadingConfigs] = useState(false);
-  const [loadingBackends, setLoadingBackends] = useState(false);
-  const [loadingRemoteConfigs, setLoadingRemoteConfigs] = useState(false);
-
   const [converterDraft, setConverterDraft] = useState<ConverterDraft | null>(null);
   const [converterSessionKey, setConverterSessionKey] = useState(0);
   const [subDialogOpen, setSubDialogOpen] = useState(false);
 
-  const refreshSubscriptions = async () => {
-    setLoadingSubscriptions(true);
-    try {
-      const subs = await getSubscriptions();
-      setSubscriptions(subs);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingSubscriptions(false);
-    }
-  };
+  // Direct local state updates — eliminates secondary full-table refetches & skeleton flashes
+  const handleConfigUpsert = useCallback((saved: GeneratedConfig) => {
+    setConfigs((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+  }, []);
 
-  const refreshConfigs = async () => {
-    setLoadingConfigs(true);
-    try {
-      const confs = await getGeneratedConfigs();
-      setConfigs(confs);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingConfigs(false);
-    }
-  };
-
-  const refreshBackends = async () => {
-    setLoadingBackends(true);
-    try {
-      const backs = await getBackendUrls();
-      setBackends(backs);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingBackends(false);
-    }
-  };
-
-  const refreshRemoteConfigs = async () => {
-    setLoadingRemoteConfigs(true);
-    try {
-      const remotes = await getRemoteConfigs();
-      setRemoteConfigs(remotes);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingRemoteConfigs(false);
-    }
-  };
-
-  const handleRequestAddSubscription = () => {
+  const handleRequestAddSubscription = useCallback(() => {
     setActiveTab('subscriptions');
     setSubDialogOpen(true);
-  };
+  }, []);
 
-  const handleOpenInConverter = (config: GeneratedConfig, mode: 'edit' | 'clone') => {
-    setConverterDraft({ config, mode });
+  const handleEditInConverter = useCallback((config: GeneratedConfig) => {
+    setConverterDraft({ config, mode: 'edit' });
     setConverterSessionKey((k) => k + 1);
     setActiveTab('convert');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
-  const handleClearDraft = () => {
+  const handleCloneToConverter = useCallback((config: GeneratedConfig) => {
+    setConverterDraft({ config, mode: 'clone' });
+    setConverterSessionKey((k) => k + 1);
+    setActiveTab('convert');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleClearDraft = useCallback(() => {
     setConverterDraft(null);
     setConverterSessionKey((k) => k + 1);
-  };
+  }, []);
 
-  const activeSubCount = subscriptions.filter((s) => s.enabled !== false).length;
+  const handleNavigateToConvert = useCallback(() => {
+    setActiveTab('convert');
+  }, []);
+
+  const activeSubCount = useMemo(
+    () => subscriptions.filter((s) => s.enabled !== false).length,
+    [subscriptions]
+  );
 
   return (
     <div className="container mx-auto py-6 sm:py-8 px-4 max-w-6xl">
@@ -175,7 +137,7 @@ export function MainView({
             remoteConfigs={remoteConfigs}
             initialDraft={converterDraft}
             onClearDraft={handleClearDraft}
-            onConfigGenerated={refreshConfigs}
+            onConfigGenerated={handleConfigUpsert}
             onNavigateTab={setActiveTab}
             onRequestAddSubscription={handleRequestAddSubscription}
           />
@@ -188,8 +150,7 @@ export function MainView({
         >
           <SubscriptionList
             subscriptions={subscriptions}
-            onUpdate={refreshSubscriptions}
-            isLoading={loadingSubscriptions}
+            onSubscriptionsChange={setSubscriptions}
             externalAddOpen={subDialogOpen}
             onExternalAddOpenChange={setSubDialogOpen}
           />
@@ -203,11 +164,10 @@ export function MainView({
           <GeneratedList
             configs={configs}
             subscriptions={subscriptions}
-            onUpdate={refreshConfigs}
-            onEditInConverter={(cfg) => handleOpenInConverter(cfg, 'edit')}
-            onCloneToConverter={(cfg) => handleOpenInConverter(cfg, 'clone')}
-            onNavigateToConvert={() => setActiveTab('convert')}
-            isLoading={loadingConfigs}
+            onConfigsChange={setConfigs}
+            onEditInConverter={handleEditInConverter}
+            onCloneToConverter={handleCloneToConverter}
+            onNavigateToConvert={handleNavigateToConvert}
           />
         </TabsContent>
 
@@ -219,10 +179,8 @@ export function MainView({
           <Settings
             backends={backends}
             remoteConfigs={remoteConfigs}
-            onBackendsUpdate={refreshBackends}
-            onRemoteConfigsUpdate={refreshRemoteConfigs}
-            loadingBackends={loadingBackends}
-            loadingRemoteConfigs={loadingRemoteConfigs}
+            onBackendsChange={setBackends}
+            onRemoteConfigsChange={setRemoteConfigs}
           />
         </TabsContent>
       </Tabs>

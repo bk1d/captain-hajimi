@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   ExternalLink,
   Loader2,
@@ -65,7 +65,7 @@ interface ConverterProps {
   remoteConfigs: RemoteConfig[];
   initialDraft: ConverterDraft | null;
   onClearDraft: () => void;
-  onConfigGenerated: () => void;
+  onConfigGenerated: (config: GeneratedConfig) => void;
   onNavigateTab: (tab: MainTab) => void;
   onRequestAddSubscription: () => void;
 }
@@ -175,7 +175,7 @@ function buildInitialCustomParams(draft: ConverterDraft | null): CustomParamItem
   }));
 }
 
-export function Converter({
+export const Converter = memo(function Converter({
   subscriptions,
   backends,
   remoteConfigs,
@@ -419,7 +419,7 @@ export function Converter({
         : await generateAndSaveConfig(payload);
 
       setLastConfig(config);
-      onConfigGenerated();
+      onConfigGenerated(config);
       toast.success(editingConfig ? t('toast.updatedSuccess') : t('toast.generatedSuccess'));
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -1135,4 +1135,4 @@ export function Converter({
       </div>
     </div>
   );
-}
+});

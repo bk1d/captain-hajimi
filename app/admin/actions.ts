@@ -1,24 +1,18 @@
 'use server';
 
 import { createAdminClient } from '@/utils/supabase/admin';
-import { createClient } from '@/utils/supabase/server';
+import { getCachedAuthUser, getCachedUserProfile } from '@/utils/supabase/auth';
 import { revalidatePath } from 'next/cache';
 
 async function requireAdmin() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [user, profile] = await Promise.all([
+    getCachedAuthUser(),
+    getCachedUserProfile(),
+  ]);
 
   if (!user) {
     return { error: 'Unauthorized' as const, user: null };
   }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
 
   if (profile?.role !== 'admin') {
     return { error: 'Forbidden' as const, user: null };
@@ -61,7 +55,19 @@ export async function createUser(prevState: unknown, formData: FormData) {
   }
 
   revalidatePath('/admin/users');
-  return { success: true };
+  return {
+    success: true,
+    user: data.user
+      ? {
+          id: data.user.id,
+          email: data.user.email || email,
+          role: role as 'admin' | 'user',
+          emailConfirmed: Boolean(data.user.email_confirmed_at),
+          createdAt: data.user.created_at,
+          lastSignInAt: data.user.last_sign_in_at || null,
+        }
+      : null,
+  };
 }
 
 export async function deleteUser(userId: string) {
@@ -102,7 +108,6 @@ export async function updateUserPassword(userId: string, password: string) {
     return { error: error.message };
   }
 
-  revalidatePath('/admin/users');
   return { success: true };
 }
 

@@ -5,7 +5,7 @@ import { getLocale, getMessages } from 'next-intl/server';
 import { Nav } from '@/components/nav';
 import { ThemeProvider } from '@/components/theme-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { createClient } from '@/utils/supabase/server';
+import { getCachedAuthUser, getCachedUserProfile } from '@/utils/supabase/auth';
 import { Toaster } from 'sonner';
 import "./globals.css";
 
@@ -40,25 +40,14 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [locale, messages, supabase] = await Promise.all([
+  const [locale, messages, navUser, profile] = await Promise.all([
     getLocale(),
     getMessages(),
-    createClient(),
+    getCachedAuthUser(),
+    getCachedUserProfile(),
   ]);
 
-  const { data: { user } } = await supabase.auth.getUser();
-
-  let role: string | null = null;
-  if (user) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-    role = profile?.role ?? null;
-  }
-
-  const navUser = user ? { id: user.id, email: user.email ?? null } : null;
+  const role = profile?.role ?? null;
 
   return (
     <html lang={locale} suppressHydrationWarning>

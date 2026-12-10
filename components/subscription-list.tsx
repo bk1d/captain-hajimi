@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Plus,
   Trash2,
@@ -29,7 +29,6 @@ import {
 } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Skeleton } from '@/components/ui/skeleton';
 import { CopyButton } from '@/components/copy-button';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { toast } from 'sonner';
@@ -46,16 +45,14 @@ import { useTranslations } from 'next-intl';
 
 interface SubscriptionListProps {
   subscriptions: Subscription[];
-  onUpdate: () => void;
-  isLoading?: boolean;
+  onSubscriptionsChange: Dispatch<SetStateAction<Subscription[]>>;
   externalAddOpen?: boolean;
   onExternalAddOpenChange?: (open: boolean) => void;
 }
 
-export function SubscriptionList({
+export const SubscriptionList = memo(function SubscriptionList({
   subscriptions,
-  onUpdate,
-  isLoading = false,
+  onSubscriptionsChange,
   externalAddOpen = false,
   onExternalAddOpenChange,
 }: SubscriptionListProps) {
@@ -73,10 +70,7 @@ export function SubscriptionList({
   const [saving, setSaving] = useState(false);
 
   const [search, setSearch] = useState('');
-  const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set());
-
   const [deleteTarget, setDeleteTarget] = useState<Subscription | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const dialogOpen = internalOpen || externalAddOpen;
 
@@ -154,23 +148,26 @@ export function SubscriptionList({
     setSaving(true);
     try {
       if (editingSub) {
-        await updateSubscription(editingSub.id, {
+        const updated = await updateSubscription(editingSub.id, {
           name: trimmedName,
           type,
           url: type === 'url' ? trimmedUrl : undefined,
           content: type === 'content' ? trimmedContent : undefined,
         });
+        onSubscriptionsChange((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
         toast.success(t('toast.updated'));
       } else {
-        await addSubscription(
+        const created = await addSubscription(
           trimmedName,
           type === 'url' ? trimmedUrl : '',
           type === 'content' ? trimmedContent : undefined
         );
+        onSubscriptionsChange((prev) => [created, ...prev]);
         toast.success(t('toast.added'));
       }
       setDialogOpen(false);
-      onUpdate();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setFormError(msg);
@@ -180,35 +177,39 @@ export function SubscriptionList({
     }
   };
 
+  // Instant optimistic toggle with rollback on failure
   const handleToggleEnabled = async (sub: Subscription, enabled: boolean) => {
-    setTogglingIds((prev) => new Set(prev).add(sub.id));
+    const previousEnabled = sub.enabled;
+    onSubscriptionsChange((prev) =>
+      prev.map((item) => (item.id === sub.id ? { ...item, enabled } : item))
+    );
+
     try {
       await toggleSubscriptionEnabled(sub.id, enabled);
       toast.success(enabled ? t('toast.enabled') : t('toast.disabled'));
-      onUpdate();
     } catch (err: unknown) {
+      onSubscriptionsChange((prev) =>
+        prev.map((item) => (item.id === sub.id ? { ...item, enabled: previousEnabled } : item))
+      );
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setTogglingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(sub.id);
-        return next;
-      });
     }
   };
 
+  // Instant optimistic delete with rollback on failure
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
+    const target = deleteTarget;
+    const prevSnapshot = subscriptions;
+
+    setDeleteTarget(null);
+    onSubscriptionsChange((prev) => prev.filter((item) => item.id !== target.id));
+
     try {
-      await deleteSubscription(deleteTarget.id);
+      await deleteSubscription(target.id);
       toast.success(t('toast.deleted'));
-      setDeleteTarget(null);
-      onUpdate();
     } catch (err: unknown) {
+      onSubscriptionsChange(prevSnapshot);
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -239,39 +240,7 @@ export function SubscriptionList({
             </div>
           )}
 
-          {isLoading ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[64px]">{t('table.status')}</TableHead>
-                  <TableHead>{t('table.name')}</TableHead>
-                  <TableHead>{t('table.url')}</TableHead>
-                  <TableHead className="w-[110px] text-right">{t('table.actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell>
-                      <Skeleton className="h-5 w-9 rounded-full" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-4 w-[140px]" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-4 w-[240px]" />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : subscriptions.length === 0 ? (
+          {subscriptions.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-12 px-4 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground mb-3">
                 <Rss className="h-5 w-5" />
@@ -302,13 +271,11 @@ export function SubscriptionList({
                   {filteredSubscriptions.map((sub) => {
                     const isRaw = Boolean(sub.content);
                     const isEnabled = sub.enabled !== false;
-                    const isToggling = togglingIds.has(sub.id);
                     return (
                       <TableRow key={sub.id} className={cn(!isEnabled && 'opacity-60')}>
                         <TableCell>
                           <Switch
                             checked={isEnabled}
-                            disabled={isToggling}
                             onCheckedChange={(checked) => handleToggleEnabled(sub, checked)}
                             aria-label={t('toggleStatus')}
                           />
@@ -501,9 +468,8 @@ export function SubscriptionList({
         description={t('confirmDeleteNamed', { name: deleteTarget?.name || '' })}
         confirmText={tCommon('delete')}
         cancelText={tCommon('cancel')}
-        loading={deleting}
         onConfirm={handleConfirmDelete}
       />
     </>
   );
-}
+});

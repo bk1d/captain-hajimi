@@ -1,6 +1,6 @@
 'use server';
 
-import { createClient } from '@/utils/supabase/server';
+import { getCachedAuthUser, getCachedSupabase } from '@/utils/supabase/auth';
 import { nanoid } from 'nanoid';
 import { headers } from 'next/headers';
 import {
@@ -46,10 +46,10 @@ export type RemoteConfig = {
 };
 
 async function requireAuthenticatedUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    getCachedSupabase(),
+    getCachedAuthUser(),
+  ]);
 
   if (!user) {
     throw new Error('Unauthorized');
@@ -124,7 +124,7 @@ async function fetchFromSubconverter(params: GenerateConfigParams): Promise<stri
 
 // Subscriptions
 export async function getSubscriptions() {
-  const supabase = await createClient();
+  const supabase = await getCachedSupabase();
   const { data, error } = await supabase
     .from('subscriptions')
     .select('*')
@@ -274,7 +274,7 @@ export async function deleteSubscription(id: string) {
 
 // Backend URLs
 export async function getBackendUrls() {
-  const supabase = await createClient();
+  const supabase = await getCachedSupabase();
   const { data, error } = await supabase
     .from('backend_urls')
     .select('*')
@@ -342,7 +342,7 @@ export async function deleteBackendUrl(id: string) {
 
 // Remote Configs
 export async function getRemoteConfigs() {
-  const supabase = await createClient();
+  const supabase = await getCachedSupabase();
   const { data, error } = await supabase
     .from('remote_configs')
     .select('*')
@@ -410,7 +410,7 @@ export async function deleteRemoteConfig(id: string) {
 
 // Generated Configs
 export async function getGeneratedConfigs() {
-  const supabase = await createClient();
+  const supabase = await getCachedSupabase();
   const { data, error } = await supabase
     .from('generated_configs')
     .select('*')

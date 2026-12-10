@@ -231,18 +231,24 @@ export function Nav({ user, role }: NavProps) {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => router.push('/')}>
-                  <LayoutDashboard className="mr-2 h-4 w-4" />
-                  {t('nav.dashboard')}
+                <DropdownMenuItem asChild>
+                  <Link href="/">
+                    <LayoutDashboard className="mr-2 h-4 w-4" />
+                    {t('nav.dashboard')}
+                  </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push('/profile')}>
-                  <SettingsIcon className="mr-2 h-4 w-4" />
-                  {tAuth('profile.title')}
+                <DropdownMenuItem asChild>
+                  <Link href="/profile">
+                    <SettingsIcon className="mr-2 h-4 w-4" />
+                    {tAuth('profile.title')}
+                  </Link>
                 </DropdownMenuItem>
                 {role === 'admin' && (
-                  <DropdownMenuItem onClick={() => router.push('/admin/users')}>
-                    <Shield className="mr-2 h-4 w-4" />
-                    {tAuth('admin.title')}
+                  <DropdownMenuItem asChild>
+                    <Link href="/admin/users">
+                      <Shield className="mr-2 h-4 w-4" />
+                      {tAuth('admin.title')}
+                    </Link>
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
