@@ -4,92 +4,145 @@ import { createAdminClient } from '@/utils/supabase/admin';
 import { createClient } from '@/utils/supabase/server';
 import { revalidatePath } from 'next/cache';
 
+async function requireAdmin() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: 'Unauthorized' as const, user: null };
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+
+  if (profile?.role !== 'admin') {
+    return { error: 'Forbidden' as const, user: null };
+  }
+
+  return { error: null, user };
+}
+
 export async function createUser(prevState: unknown, formData: FormData) {
-    const email = formData.get('email') as string;
-    const password = formData.get('password') as string;
+  const auth = await requireAdmin();
+  if (auth.error) return { error: auth.error };
 
-    const supabaseAdmin = createAdminClient();
+  const email = String(formData.get('email') || '').trim();
+  const password = String(formData.get('password') || '');
+  const role = formData.get('role') === 'admin' ? 'admin' : 'user';
 
-    const { error } = await supabaseAdmin.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-    });
+  if (!email) {
+    return { error: 'Email is required.' };
+  }
+  if (password.length < 6) {
+    return { errorCode: 'PASSWORD_TOO_SHORT' as const };
+  }
 
-    if (error) {
-        return { error: error.message };
-    }
+  const supabaseAdmin = createAdminClient();
 
-    revalidatePath('/admin/users');
-    return { success: true };
+  const { data, error } = await supabaseAdmin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  if (data.user && role === 'admin') {
+    await supabaseAdmin
+      .from('profiles')
+      .upsert({ id: data.user.id, role: 'admin' }, { onConflict: 'id' });
+  }
+
+  revalidatePath('/admin/users');
+  return { success: true };
 }
 
 export async function deleteUser(userId: string) {
-    const supabase = await createClient();
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
+  const auth = await requireAdmin();
+  if (auth.error || !auth.user) return { error: auth.error || 'Unauthorized' };
 
-    if (user?.id === userId) {
-        return { error: 'You cannot delete your own account.' };
-    }
+  if (auth.user.id === userId) {
+    return { errorCode: 'CANNOT_DELETE_SELF' as const };
+  }
 
-    const supabaseAdmin = createAdminClient();
+  const supabaseAdmin = createAdminClient();
 
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+  const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
 
-    if (error) {
-        return { error: error.message };
-    }
+  if (error) {
+    return { error: error.message };
+  }
 
-    revalidatePath('/admin/users');
-    return { success: true };
+  revalidatePath('/admin/users');
+  return { success: true };
 }
 
 export async function updateUserPassword(userId: string, password: string) {
-    const supabaseAdmin = createAdminClient();
+  const auth = await requireAdmin();
+  if (auth.error) return { error: auth.error };
 
-    const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-        password,
-    });
+  if (password.length < 6) {
+    return { errorCode: 'PASSWORD_TOO_SHORT' as const };
+  }
 
-    if (error) {
-        return { error: error.message };
-    }
+  const supabaseAdmin = createAdminClient();
 
-    revalidatePath('/admin/users');
-    return { success: true };
+  const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+    password,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath('/admin/users');
+  return { success: true };
+}
+
+export async function updateUserRole(userId: string, role: 'admin' | 'user') {
+  const auth = await requireAdmin();
+  if (auth.error || !auth.user) return { error: auth.error || 'Unauthorized' };
+
+  if (auth.user.id === userId && role !== 'admin') {
+    return { errorCode: 'CANNOT_DEMOTE_SELF' as const };
+  }
+
+  const supabaseAdmin = createAdminClient();
+
+  const { error } = await supabaseAdmin
+    .from('profiles')
+    .upsert({ id: userId, role }, { onConflict: 'id' });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath('/admin/users');
+  return { success: true };
 }
 
 export async function toggleRegistration(enabled: boolean) {
-    const supabase = await createClient();
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
+  const auth = await requireAdmin();
+  if (auth.error) return { error: auth.error };
 
-    if (!user) {
-        return { error: 'Unauthorized' };
-    }
+  const supabaseAdmin = createAdminClient();
+  const { error } = await supabaseAdmin
+    .from('system_settings')
+    .upsert({ key: 'registration_enabled', value: String(enabled) }, { onConflict: 'key' });
 
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
+  if (error) {
+    return { error: error.message };
+  }
 
-    if (profile?.role !== 'admin') {
-        return { error: 'Forbidden' };
-    }
-
-    const supabaseAdmin = createAdminClient();
-    const { error } = await supabaseAdmin
-        .from('system_settings')
-        .upsert({ key: 'registration_enabled', value: String(enabled) }, { onConflict: 'key' });
-
-    if (error) {
-        return { error: error.message };
-    }
-
-    revalidatePath('/admin/users');
-    return { success: true };
+  revalidatePath('/admin/users');
+  revalidatePath('/login');
+  revalidatePath('/register');
+  return { success: true };
 }

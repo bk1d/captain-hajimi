@@ -26,10 +26,10 @@ export async function GET(
     return new NextResponse('No Content', { status: 404 });
   }
 
-  // Return as plain text
   return new NextResponse(data.content, {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
     },
   });
 }
